@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ExTerm" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#60CDFF</item>
+        <item name="colorOnPrimary">#001E2C</item>
+        <item name="colorSurface">#202020</item>
+        <item name="colorOnSurface">#F3F3F3</item>
+        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="fontFamily">@font/google_sans</item>
+        <item name="android:windowBackground">#0C0C0C</item>
+        <item name="android:statusBarColor">#202020</item>
+        <item name="android:navigationBarColor">#0C0C0C</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:popupMenuStyle">@style/Widget.ExTerm.PopupMenu</item>
+        <item name="popupMenuStyle">@style/Widget.ExTerm.PopupMenu</item>
+        <item name="android:itemTextAppearance">@style/TextAppearance.ExTerm.MenuItem</item>
+        <item name="android:textAppearanceLargePopupMenu">@style/TextAppearance.ExTerm.MenuItem</item>
+        <item name="android:textAppearanceSmallPopupMenu">@style/TextAppearance.ExTerm.MenuItem</item>
+        <item name="textAppearanceLargePopupMenu">@style/TextAppearance.ExTerm.MenuItem</item>
+        <item name="textAppearanceSmallPopupMenu">@style/TextAppearance.ExTerm.MenuItem</item>
+    </style>
+
+    <style name="Widget.ExTerm.PopupMenu" parent="Widget.Material3.PopupMenu">
+        <item name="android:popupBackground">@drawable/win11_menu_bg</item>
+    </style>
+
+    <style name="TextAppearance.ExTerm.MenuItem" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="fontFamily">@font/google_sans</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">#F3F3F3</item>
+    </style>
+</resources>

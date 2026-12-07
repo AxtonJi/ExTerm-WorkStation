@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'pku.axtonji.exterm.workstation'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "pku.axtonji.exterm.workstation"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 130
+        versionName = "1.3.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            shrinkResources = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.1'
+    implementation 'androidx.core:core:1.15.0'
+    implementation 'com.google.android.material:material:1.13.0'
+    implementation 'com.github.termux.termux-app:terminal-emulator:v0.118.1'
+    implementation 'com.github.termux.termux-app:terminal-view:v0.118.1'
+}

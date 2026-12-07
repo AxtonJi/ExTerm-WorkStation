@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root_layout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0C0C0C"
+    android:orientation="vertical">
+
+    <!-- Windows 11 Terminal Mica Tab Strip -->
+    <FrameLayout
+        android:id="@+id/tab_strip_wrapper"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#202020">
+
+        <!-- Subtle bottom hairline under inactive tabs and empty strip -->
+        <View
+            android:id="@+id/tab_strip_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_gravity="bottom"
+            android:background="#2E2E2E" />
+
+        <LinearLayout
+            android:id="@+id/tab_strip_bar"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="bottom"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="6dp">
+
+            <pku.axtonji.exterm.workstation.PassThroughTabScrollView
+                android:id="@+id/tab_scroll"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:fillViewport="false"
+                android:overScrollMode="never"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/tab_row"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="bottom"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/tab_container"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="bottom"
+                        android:orientation="horizontal" />
+
+                    <!-- Win11 inline split-button (+ New Tab | Dropdown Menu) -->
+                    <LinearLayout
+                        android:id="@+id/new_tab_group"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:layout_gravity="center_vertical"
+                        android:layout_marginStart="6dp"
+                        android:layout_marginBottom="2dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageButton
+                            android:id="@+id/btn_new_tab"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/win11_btn_bg"
+                            android:contentDescription="@string/desc_new_tab"
+                            android:padding="8dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_add"
+                            android:tooltipText="新建标签页" />
+
+                        <View
+                            android:id="@+id/new_tab_divider"
+                            android:layout_width="1dp"
+                            android:layout_height="18dp"
+                            android:layout_marginHorizontal="2dp"
+                            android:background="#3A3A3A" />
+
+                        <ImageButton
+                            android:id="@+id/btn_profile_menu"
+                            android:layout_width="30dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/win11_btn_bg"
+                            android:contentDescription="@string/desc_profile_menu"
+                            android:padding="6dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_chevron_down"
+                            android:tooltipText="菜单" />
+                    </LinearLayout>
+                </LinearLayout>
+            </pku.axtonji.exterm.workstation.PassThroughTabScrollView>
+
+            <!-- Right-side compact Desktop actions -->
+            <LinearLayout
+                android:id="@+id/window_actions"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_gravity="center_vertical"
+                android:layout_marginStart="8dp"
+                android:layout_marginBottom="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btn_toggle_keys"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="@drawable/win11_btn_bg"
+                    android:contentDescription="@string/desc_toggle_keys"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_keyboard"
+                    android:tooltipText="快捷键栏" />
+
+                <ImageButton
+                    android:id="@+id/btn_new_window"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/win11_btn_bg"
+                    android:contentDescription="@string/desc_new_window"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_new_window"
+                    android:tooltipText="新建窗口" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- Terminal Canvas (seamless merge with active tab) -->
+    <FrameLayout
+        android:id="@+id/terminal_container"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="#0C0C0C"
+        android:paddingStart="6dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="4dp">
+
+        <com.termux.view.TerminalView
+            android:id="@+id/terminal_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:scrollbars="vertical" />
+    </FrameLayout>
+
+    <!-- Toggleable Fluent Extra Keys Bar -->
+    <HorizontalScrollView
+        android:id="@+id/extra_keys_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:background="#1B1B1B"
+        android:overScrollMode="never"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/extra_keys_container"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="6dp" />
+    </HorizontalScrollView>
+
+</LinearLayout>

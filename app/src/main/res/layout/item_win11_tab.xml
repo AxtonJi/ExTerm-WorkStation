@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/tab_item_root"
+    android:layout_width="wrap_content"
+    android:layout_height="match_parent"
+    android:layout_marginEnd="3dp"
+    android:gravity="center_vertical"
+    android:minWidth="156dp"
+    android:orientation="horizontal"
+    android:paddingStart="14dp"
+    android:paddingEnd="8dp">
+
+    <ImageView
+        android:id="@+id/tab_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="9dp"
+        android:contentDescription="@null"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_profile_ubuntu" />
+
+    <TextView
+        android:id="@+id/tab_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:maxWidth="230dp"
+        android:maxLines="1"
+        android:singleLine="true"
+        android:text="Ubuntu 24.04"
+        android:textColor="#F3F3F3"
+        android:textSize="14.5sp" />
+
+    <ImageButton
+        android:id="@+id/tab_close"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/win11_btn_bg"
+        android:contentDescription="@string/desc_close_tab"
+        android:padding="6dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_close" />
+
+    <View
+        android:id="@+id/tab_separator"
+        android:layout_width="1dp"
+        android:layout_height="18dp"
+        android:layout_marginStart="5dp"
+        android:background="#383838"
+        android:visibility="gone" />
+</LinearLayout>

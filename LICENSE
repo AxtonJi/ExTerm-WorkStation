@@ -1,0 +1,30 @@
+ExTerm WorkStation 非商业开源许可协议 (Non-Commercial Source License)
+
+版权所有 © 2026 北京大学 季一舟 (Axton JI)
+Copyright (c) 2026 Yizhou Ji (Axton JI), Peking University. All rights reserved.
+
+一、授权范围 (Permitted Use)
+本软件及相关源代码、文档、界面设计资源（以下简称“本作品”）仅面向个人学习、学术研究与非商业性交流免费开放。在严格遵守本协议全部条款的前提下，您可以：
+1. 下载、编译、运行本作品用于个人非商业用途；
+2. 复制、分享或基于本作品进行非商业性质的二次修改与学习交流，但必须：
+   (a) 完整保留原作者署名（北京大学 季一舟 / Axton JI）与本版权及许可声明；
+   (b) 明确标明修改之处；
+   (c) 衍生作品亦须采用同等“严禁商用”的非商业许可条款分发。
+
+二、严禁商用条款 (Strict Non-Commercial Prohibition)
+未经版权人（北京大学 季一舟 / Axton JI）事先书面授权，严禁将本作品及其任何部分（包括但不限于源代码、二进制安装包、界面布局、脚本与文档）用于任何直接或间接的商业用途，包括但不限于：
+1. 出售、出租、收费分发、付费会员专享或任何形式的商业变现；
+2. 集成、嵌入或预装至任何商业软件、商业硬件设备、企业内部商业系统或商业服务中；
+3. 以广告引流、付费课程配套售卖、商业定制外包或任何营利性目的进行使用或二次分发；
+4. 删除、篡改或隐藏本作品中的版权归属标识与“严禁商用”声明。
+
+三、免责声明 (Disclaimer of Warranty)
+本作品按“现状”(AS IS) 提供，不附带任何明示或暗示的担保（包括但不限于适销性、特定用途适用性及不侵权担保）。因使用或无法使用本作品（含 Root 及 Linux chroot 相关操作）产生的任何直接或间接损失，版权人不承担任何责任。
+
+四、第三方开源组件声明 (Third-Party Notices)
+本作品引用了以下第三方开源组件，其各自权利仍归原著作权人所有并遵循其原许可协议：
+1. Termux Terminal Emulator & Terminal View (com.github.termux.termux-app): Apache License 2.0 / GPLv3
+2. AndroidX & Material Components for Android: Apache License 2.0
+3. Google Sans & Google Sans Code Fonts: SIL Open Font License 1.1
+
+商业授权或合作咨询请联系版权人：北京大学 季一舟 (Axton JI)。

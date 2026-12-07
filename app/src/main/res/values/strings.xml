@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ExTerm</string>
+    <string name="notif_channel_name">ExTerm Terminal Sessions</string>
+    <string name="notif_title">ExTerm WorkStation</string>
+    <string name="notif_text">%1$d active terminal session(s)</string>
+    <string name="desc_new_tab">New Ubuntu Tab</string>
+    <string name="desc_profile_menu">Profiles and Settings</string>
+    <string name="desc_new_window">New Window</string>
+    <string name="desc_toggle_keys">Toggle Extra Keys</string>
+    <string name="desc_close_tab">Close Tab</string>
+</resources>
