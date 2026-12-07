@@ -6,7 +6,7 @@
 
 **在 Android 手机与桌面模式上，原生运行 Ubuntu 24.04 / Claude Code / Codex / Termux / Android Shell，内置多厂商 AI 混合路由引擎，打造随身携带的终极移动端 AI 编程与办公工作站**
 
-[![Version](https://img.shields.io/badge/Release-v1.3.0-0078D4?style=for-the-badge)](https://github.com/AxtonJi/ExTerm-WorkStation/releases/latest)
+[![Version](https://img.shields.io/badge/Release-v1.4.0-0078D4?style=for-the-badge)](https://github.com/AxtonJi/ExTerm-WorkStation/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20|%20Desktop%20Mode-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#桌面模式与多窗口体验)
 [![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04%20LTS%20ARM64-E95420?style=for-the-badge&logo=ubuntu&logoColor=white)](#有无-root-分级能力矩阵)
 [![Claude Code](https://img.shields.io/badge/AI%20Agent-Claude%20Code%20%2F%20Codex-8A2BE2?style=for-the-badge)](#内置-cc-switch-多厂商混合路由引擎)
@@ -95,6 +95,8 @@
 - **无 Root**：自动检测并切换降级路径，一键引导安装 Termux 并提供免 Root `proot-distro` 自动化部署脚本。
 
 ### 5. 专为硬核桌面生产力打磨的底层工程细节
+- **桌面级鼠标拖拽选字与右键复制粘贴**：左键拖拽逐格高亮选中终端文本（支持滚轮跟随、边缘自动滚屏、双击选词、三击选行），鼠标指针处直接弹出右键复制/粘贴菜单；选中文本时按 `Ctrl + C` 自动复制选区而不误发中断信号。
+- **在指定位置打开终端 + 目录直达映射**：顶部 `v` 下拉菜单新增「在指定位置打开终端」，内置 Fluent 目录浏览器（含 `手机存储` / `Download` / `Documents` / `Pictures` / `Ubuntu ~` / `Termux ~` 快捷入口与系统文件选择器），选完目录直接指定启动 Ubuntu / Claude Code / Termux / Android Shell；同时在 Ubuntu 与 Termux 中自动映射 `~/download`、`~/Download`、`~/sdcard` 等路径与交互式 `CDPATH`，随时 `cd download` / `cd sdcard` 一步到位。
 - **彻底解决外接键盘无法打中文**：重构终端输入连接策略，接入蓝牙或有线实体键盘后，直接呼出系统中文输入法在终端及 Claude Code 中流畅打字。
 - **零挂载污染架构（Root chroot）**：每个 Ubuntu 标签页通过 `su -mm` + `unshare -m` + `mount --make-rslave /` 在完全独立的私有 Mount Namespace 中运行，并使用 `/usr/bin/setsid -cw` 正确绑定控制终端（PTY），彻底杜绝宿主机挂载表膨胀与 `No controlling tty` 警告。
 
@@ -103,7 +105,7 @@
 ## 3 分钟快速上手
 
 ### 第一步：安装 ExTerm WorkStation
-前往 [Releases 页面](https://github.com/AxtonJi/ExTerm-WorkStation/releases/latest) 下载最新版 `ExTerm-WorkStation-v1.3.0.apk` 并安装。
+前往 [Releases 页面](https://github.com/AxtonJi/ExTerm-WorkStation/releases/latest) 下载最新版 `ExTerm-WorkStation-v1.4.0.apk` 并安装。
 
 ### 第二步：一键初始化环境
 1. 打开 ExTerm WorkStation，点击顶部标签栏右侧的 **`v` 下拉菜单 -> 环境配置**。

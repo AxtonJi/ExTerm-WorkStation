@@ -1,5 +1,7 @@
 package pku.axtonji.exterm.workstation;
 
+import androidx.annotation.Nullable;
+
 import java.io.File;
 
 public enum ShellProfile {
@@ -48,6 +50,69 @@ public enum ShellProfile {
             }
         }
         return "/system/bin/sh";
+    }
+
+    /**
+     * Maps any Android host path (/storage/emulated/0/..., /sdcard/..., Termux home,
+     * or Ubuntu rootfs host path) into the corresponding path inside Ubuntu 24.04 chroot.
+     */
+    public static String mapPathForUbuntu(@Nullable String rawPath) {
+        if (rawPath == null || rawPath.trim().isEmpty()) {
+            return "/root";
+        }
+        String p = FolderPickerDialog.normalizePath(rawPath);
+        if ("/storage/emulated/0".equals(p)) {
+            return "/sdcard";
+        }
+        if (p.startsWith("/storage/emulated/0/")) {
+            return "/sdcard/" + p.substring("/storage/emulated/0/".length());
+        }
+        if ("/data/data/com.termux/files/home".equals(p)) {
+            return "/termux";
+        }
+        if (p.startsWith("/data/data/com.termux/files/home/")) {
+            return "/termux/" + p.substring("/data/data/com.termux/files/home/".length());
+        }
+        if (p.startsWith(UBUNTU_ROOTFS + "/")) {
+            return p.substring(UBUNTU_ROOTFS.length());
+        }
+        if (p.startsWith(UBUNTU_ROOTFS_FALLBACK + "/")) {
+            return p.substring(UBUNTU_ROOTFS_FALLBACK.length());
+        }
+        return p;
+    }
+
+    /**
+     * Maps logical paths (/sdcard/..., /root/..., /termux/...) to real Android host paths
+     * for Termux and Android Shell.
+     */
+    public static String mapPathForHost(@Nullable String rawPath) {
+        if (rawPath == null || rawPath.trim().isEmpty()) {
+            return "/storage/emulated/0";
+        }
+        String p = FolderPickerDialog.normalizePath(rawPath);
+        if ("/sdcard".equals(p)) {
+            return "/storage/emulated/0";
+        }
+        if (p.startsWith("/sdcard/")) {
+            return "/storage/emulated/0/" + p.substring("/sdcard/".length());
+        }
+        if ("/termux".equals(p)) {
+            return "/data/data/com.termux/files/home";
+        }
+        if (p.startsWith("/termux/")) {
+            return "/data/data/com.termux/files/home/" + p.substring("/termux/".length());
+        }
+        if ("/root".equals(p) || p.startsWith("/root/")) {
+            String rootfs = new File(UBUNTU_ROOTFS + "/bin/bash").exists()
+                    ? UBUNTU_ROOTFS : UBUNTU_ROOTFS_FALLBACK;
+            return rootfs + p;
+        }
+        return p;
+    }
+
+    private static String shSingleQuote(String value) {
+        return "'" + value.replace("'", "'\\''") + "'";
     }
 
     public static class LaunchSpec {
@@ -123,6 +188,10 @@ public enum ShellProfile {
     }
 
     public LaunchSpec buildLaunchSpec(String fallbackCwd) {
+        return buildLaunchSpec(fallbackCwd, null);
+    }
+
+    public LaunchSpec buildLaunchSpec(String fallbackCwd, @Nullable String startDir) {
         String su = resolveSuBinary();
         boolean hasSu = !"/system/bin/sh".equals(su);
         String[] env = new String[]{
@@ -134,13 +203,17 @@ public enum ShellProfile {
         };
 
         if (!hasSu) {
+            String hostStart = (startDir != null && !startDir.trim().isEmpty())
+                    ? mapPathForHost(startDir) : fallbackCwd;
+            String cdPrefix = "cd " + shSingleQuote(hostStart) + " 2>/dev/null || true; ";
             return new LaunchSpec(
                     "/system/bin/sh",
                     fallbackCwd,
                     new String[]{
                             "sh",
                             "-c",
-                            "echo '[ExTerm] 当前设备未检测到 Root，已降级为本地 Shell 模式。';"
+                            cdPrefix
+                                    + "echo '[ExTerm] 当前设备未检测到 Root，已降级为本地 Shell 模式。';"
                                     + "echo '[提示] 点击顶部菜单 ▾ -> 环境配置，可一键下载 Termux 并配置免 Root Ubuntu 与 Claude Code。';"
                                     + "echo ''; export PS1='[exterm \\w]$ '; exec /system/bin/sh"
                     },
@@ -153,35 +226,42 @@ public enum ShellProfile {
                 return new LaunchSpec(
                         su,
                         fallbackCwd,
-                        new String[]{"su", "-mm", "-c", wrapInPrivateMountNamespace(buildUbuntuChrootScript(null))},
+                        new String[]{"su", "-mm", "-c", wrapInPrivateMountNamespace(buildUbuntuChrootScript(null, startDir))},
                         env
                 );
             case CLAUDE_DIRECT:
                 return new LaunchSpec(
                         su,
                         fallbackCwd,
-                        new String[]{"su", "-mm", "-c", wrapInPrivateMountNamespace(buildUbuntuChrootScript("claude; exec /bin/bash -l"))},
+                        new String[]{"su", "-mm", "-c", wrapInPrivateMountNamespace(buildUbuntuChrootScript("claude; exec /bin/bash -l", startDir))},
                         env
                 );
             case TERMUX_NATIVE:
                 return new LaunchSpec(
                         su,
                         fallbackCwd,
-                        new String[]{"su", "-mm", "-c", buildTermuxScript()},
+                        new String[]{"su", "-mm", "-c", buildTermuxScript(startDir)},
                         env
                 );
             case ANDROID_ROOT:
-            default:
+            default: {
+                String target = (startDir != null && !startDir.trim().isEmpty())
+                        ? mapPathForHost(startDir) : "/storage/emulated/0";
+                String cmd = "cd " + shSingleQuote(target)
+                        + " 2>/dev/null || cd /storage/emulated/0 2>/dev/null || cd /; "
+                        + "export CDPATH='.:/storage/emulated/0:/'; "
+                        + "export PS1='[root@android \\w]# '; exec /system/bin/sh";
                 return new LaunchSpec(
                         su,
                         fallbackCwd,
-                        new String[]{"su", "-mm", "-c", "cd /storage/emulated/0 2>/dev/null || cd /; export PS1='[root@android \\w]# '; exec /system/bin/sh"},
+                        new String[]{"su", "-mm", "-c", cmd},
                         env
                 );
+            }
         }
     }
 
-    private static String buildUbuntuChrootScript(String initialCommand) {
+    private static String buildUbuntuChrootScript(@Nullable String initialCommand, @Nullable String startDir) {
         StringBuilder sb = new StringBuilder();
         sb.append("ROOTFS='").append(UBUNTU_ROOTFS).append("'\n");
         sb.append("if [ ! -x \"$ROOTFS/bin/bash\" ] && [ -x '").append(UBUNTU_ROOTFS_FALLBACK).append("/bin/bash' ]; then\n");
@@ -206,6 +286,26 @@ public enum ShellProfile {
         sb.append("[ -d /storage/emulated/0 ] && (is_mounted \"$ROOTFS/sdcard\" || mount --bind /storage/emulated/0 \"$ROOTFS/sdcard\")\n");
         sb.append("mkdir -p \"$ROOTFS/storage/emulated\" 2>/dev/null && ln -sfn /sdcard \"$ROOTFS/storage/emulated/0\" 2>/dev/null || true\n");
         sb.append("[ -d /data/data/com.termux/files/home ] && (is_mounted \"$ROOTFS/termux\" || mount --bind /data/data/com.termux/files/home \"$ROOTFS/termux\")\n");
+
+        // Seamless shortcut symlinks so `cd sdcard`, `cd download`, `cd Download`, `cd documents`, `cd pictures`, `cd termux` work effortlessly!
+        sb.append("mklink() { [ ! -e \"$1\" ] || [ -L \"$1\" ] && ln -sfn \"$2\" \"$1\" 2>/dev/null || true; }\n");
+        sb.append("mklink \"$ROOTFS/download\" /sdcard/Download\n");
+        sb.append("mklink \"$ROOTFS/Download\" /sdcard/Download\n");
+        sb.append("mklink \"$ROOTFS/root/sdcard\" /sdcard\n");
+        sb.append("mklink \"$ROOTFS/root/download\" /sdcard/Download\n");
+        sb.append("mklink \"$ROOTFS/root/Download\" /sdcard/Download\n");
+        sb.append("mklink \"$ROOTFS/root/documents\" /sdcard/Documents\n");
+        sb.append("mklink \"$ROOTFS/root/Documents\" /sdcard/Documents\n");
+        sb.append("mklink \"$ROOTFS/root/pictures\" /sdcard/Pictures\n");
+        sb.append("mklink \"$ROOTFS/root/Pictures\" /sdcard/Pictures\n");
+        sb.append("mklink \"$ROOTFS/root/dcim\" /sdcard/DCIM\n");
+        sb.append("mklink \"$ROOTFS/root/termux\" /termux\n");
+
+        // Interactive-only CDPATH in /etc/profile.d so `cd download` / `cd sdcard` works from ANY directory without affecting scripts
+        sb.append("if [ -d \"$ROOTFS/etc/profile.d\" ] && [ ! -f \"$ROOTFS/etc/profile.d/exterm-paths.sh\" ]; then\n");
+        sb.append("  printf 'case $- in *i*) CDPATH=\".:/root:/sdcard\";; esac\\n' > \"$ROOTFS/etc/profile.d/exterm-paths.sh\" 2>/dev/null || true\n");
+        sb.append("fi\n");
+
         sb.append("if [ ! -s \"$ROOTFS/etc/resolv.conf\" ]; then\n");
         sb.append("  printf 'nameserver 223.5.5.5\\nnameserver 8.8.8.8\\n' > \"$ROOTFS/etc/resolv.conf\"\n");
         sb.append("fi\n");
@@ -214,11 +314,14 @@ public enum ShellProfile {
                 .append("TERM=xterm-256color COLORTERM=truecolor ")
                 .append("LANG=C.UTF-8 LC_ALL=C.UTF-8 ")
                 .append("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin ");
+
+        String ubuntuTarget = mapPathForUbuntu(startDir);
+        String cdCmd = "cd " + shSingleQuote(ubuntuTarget) + " 2>/dev/null || cd /root 2>/dev/null || true; ";
         String innerCmd;
         if (initialCommand != null && !initialCommand.isEmpty()) {
-            innerCmd = "cd /root 2>/dev/null || true; " + initialCommand;
+            innerCmd = cdCmd + initialCommand;
         } else {
-            innerCmd = "cd /root 2>/dev/null || true; exec /bin/bash -l";
+            innerCmd = cdCmd + "exec /bin/bash -l";
         }
         String escapedInner = innerCmd.replace("'", "'\\''");
         sb.append("/bin/sh -c 'if [ -x /usr/bin/setsid ]; then exec /usr/bin/setsid -cw /bin/sh -c \"")
@@ -229,22 +332,37 @@ public enum ShellProfile {
         return sb.toString();
     }
 
-    private static String buildTermuxScript() {
-        return "TDIR=/data/data/com.termux/files\n"
-                + "if [ ! -x \"$TDIR/usr/bin/bash\" ]; then\n"
-                + "  echo '[ExTerm] 未检测到 Termux 环境，请先在 ▾ -> 环境配置 中一键安装 Termux。'\n"
-                + "  exec /system/bin/sh\n"
-                + "fi\n"
-                + "TUID=$(stat -c %u /data/data/com.termux)\n"
-                + "export HOME=\"$TDIR/home\"\n"
-                + "export PREFIX=\"$TDIR/usr\"\n"
-                + "export TMPDIR=\"$TDIR/usr/tmp\"\n"
-                + "export PATH=\"$TDIR/usr/bin:$PATH\"\n"
-                + "export LD_LIBRARY_PATH=\"$TDIR/usr/lib\"\n"
-                + "export TERM=xterm-256color\n"
-                + "export COLORTERM=truecolor\n"
-                + "export LANG=en_US.UTF-8\n"
-                + "cd \"$HOME\" 2>/dev/null || cd /\n"
-                + "exec su \"$TUID\" -c \"export HOME=$HOME PREFIX=$PREFIX TMPDIR=$TMPDIR PATH=$TDIR/usr/bin:/system/bin LD_LIBRARY_PATH=$TDIR/usr/lib TERM=xterm-256color COLORTERM=truecolor LANG=en_US.UTF-8; cd $HOME; exec $TDIR/usr/bin/bash -l\"\n";
+    private static String buildTermuxScript(@Nullable String startDir) {
+        String targetDir = (startDir != null && !startDir.trim().isEmpty())
+                ? mapPathForHost(startDir) : null;
+        StringBuilder sb = new StringBuilder();
+        sb.append("TDIR=/data/data/com.termux/files\n");
+        sb.append("if [ ! -x \"$TDIR/usr/bin/bash\" ]; then\n");
+        sb.append("  echo '[ExTerm] 未检测到 Termux 环境，请先在 ▾ -> 环境配置 中一键安装 Termux。'\n");
+        sb.append("  exec /system/bin/sh\n");
+        sb.append("fi\n");
+        sb.append("TUID=$(stat -c %u /data/data/com.termux)\n");
+        sb.append("mklink() { [ ! -e \"$1\" ] || [ -L \"$1\" ] && ln -sfn \"$2\" \"$1\" 2>/dev/null || true; }\n");
+        sb.append("mklink \"$TDIR/home/sdcard\" /storage/emulated/0\n");
+        sb.append("mklink \"$TDIR/home/download\" /storage/emulated/0/Download\n");
+        sb.append("mklink \"$TDIR/home/Download\" /storage/emulated/0/Download\n");
+        sb.append("mklink \"$TDIR/home/documents\" /storage/emulated/0/Documents\n");
+        sb.append("mklink \"$TDIR/home/pictures\" /storage/emulated/0/Pictures\n");
+        sb.append("export HOME=\"$TDIR/home\"\n");
+        sb.append("export PREFIX=\"$TDIR/usr\"\n");
+        sb.append("export TMPDIR=\"$TDIR/usr/tmp\"\n");
+        sb.append("export PATH=\"$TDIR/usr/bin:$PATH\"\n");
+        sb.append("export LD_LIBRARY_PATH=\"$TDIR/usr/lib\"\n");
+        sb.append("export TERM=xterm-256color\n");
+        sb.append("export COLORTERM=truecolor\n");
+        sb.append("export LANG=en_US.UTF-8\n");
+
+        String cdTarget = (targetDir != null) ? shSingleQuote(targetDir) : "$HOME";
+        String inner = "export HOME=$HOME PREFIX=$PREFIX TMPDIR=$TMPDIR PATH=$TDIR/usr/bin:/system/bin "
+                + "LD_LIBRARY_PATH=$TDIR/usr/lib TERM=xterm-256color COLORTERM=truecolor LANG=en_US.UTF-8; "
+                + "cd " + cdTarget + " 2>/dev/null || cd $HOME; "
+                + "exec $TDIR/usr/bin/bash -l";
+        sb.append("exec su \"$TUID\" -c \"").append(inner.replace("\"", "\\\"")).append("\"\n");
+        return sb.toString();
     }
 }

@@ -87,6 +87,7 @@ public class TerminalService extends Service {
     private final Map<String, String> activeSessionByWindow = new HashMap<>();
     private final Map<TerminalSession, SessionEntry> entryByTerminalSession = new HashMap<>();
     private final Map<String, WindowListener> listeners = new HashMap<>();
+    private final java.util.Set<String> handledDropSessionIds = new java.util.HashSet<>();
     private boolean foregroundStarted = false;
 
     @Override
@@ -180,9 +181,33 @@ public class TerminalService extends Service {
     }
 
     public SessionEntry createSession(String windowId, ShellProfile profile) {
+        return createSessionAt(windowId, profile, null);
+    }
+
+    public SessionEntry createSessionAt(String windowId, ShellProfile profile, @Nullable String startDir) {
         String fallbackCwd = getFilesDir().getAbsolutePath();
-        ShellProfile.LaunchSpec spec = profile.buildLaunchSpec(fallbackCwd);
-        return createSessionFromSpec(windowId, profile.displayName, profile, spec);
+        ShellProfile.LaunchSpec spec = profile.buildLaunchSpec(fallbackCwd, startDir);
+        String title = profile.displayName;
+        if (startDir != null && !startDir.trim().isEmpty()) {
+            String clean = FolderPickerDialog.normalizePath(startDir);
+            int slash = clean.lastIndexOf('/');
+            String base = (slash >= 0 && slash < clean.length() - 1) ? clean.substring(slash + 1) : clean;
+            if (!base.isEmpty()) {
+                title = profile.displayName + " - " + base;
+            }
+        }
+        return createSessionFromSpec(windowId, title, profile, spec);
+    }
+
+    public void markTabDropHandled(String sessionId) {
+        if (sessionId != null) {
+            handledDropSessionIds.add(sessionId);
+        }
+    }
+
+    public boolean consumeTabDropHandled(String sessionId) {
+        if (sessionId == null) return false;
+        return handledDropSessionIds.remove(sessionId);
     }
 
     public SessionEntry createCustomSession(

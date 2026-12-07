@@ -1,6 +1,7 @@
 package pku.axtonji.exterm.workstation;
 
 import android.app.ActivityManager;
+import android.app.ActivityOptions;
 import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ClipDescription;
@@ -18,11 +19,13 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.provider.DocumentsContract;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.TypefaceSpan;
 import android.util.Log;
 import android.util.TypedValue;
+import android.view.Display;
 import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.InputDevice;
@@ -49,6 +52,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
@@ -109,6 +114,8 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
     private View newTabDivider;
     private FrameLayout terminalContainer;
     private TerminalView terminalView;
+    private TerminalSelectionOverlay selectionOverlay;
+    private View contextMenuAnchor;
     private HorizontalScrollView extraKeysScroll;
     private LinearLayout extraKeysContainer;
 
@@ -130,8 +137,23 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
 
     // Track drag-out state for cross-window tab tear-off
     private String activeDraggedSessionId;
-    private boolean draggedTabExitedStrip = false;
+    private boolean draggedTabInStrip = false;
+    private float lastDragScreenX = -1f;
+    private float lastDragScreenY = -1f;
     private int touchSlopPx;
+
+    private final ActivityResultLauncher<Intent> folderTreeLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri treeUri = result.getData().getData();
+                    String resolved = resolveTreeUriToPath(treeUri);
+                    if (resolved != null && !resolved.isEmpty()) {
+                        createFolderPickerDialog().showProfileChooser(resolved);
+                    } else {
+                        Toast.makeText(this, "无法解析该目录路径，请在内置目录列表中选择", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
@@ -338,6 +360,8 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
         newTabDivider = findViewById(R.id.new_tab_divider);
         terminalContainer = findViewById(R.id.terminal_container);
         terminalView = findViewById(R.id.terminal_view);
+        selectionOverlay = findViewById(R.id.selection_overlay);
+        contextMenuAnchor = findViewById(R.id.context_menu_anchor);
         extraKeysScroll = findViewById(R.id.extra_keys_scroll);
         extraKeysContainer = findViewById(R.id.extra_keys_container);
 
@@ -496,30 +520,33 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
      * Chrome-style tab drag target:
      * - Drop on same window tab bar -> reorder tab
      * - Drop on another ExTerm window tab bar -> merge live session into that window
-     * - Drop outside onto Desktop -> Android launches IntentSender into a new freeform window
-     *   (with 350ms fallback detach if launcher didn't consume IntentSender)
+     * - Drop outside tab strip (over terminal body or out on desktop) -> detach into a
+     *   standalone freeform window positioned near the drop point on the same display.
      */
     private void setupTabStripDragTarget() {
         tabStripWrapper.setOnDragListener((v, event) -> {
             switch (event.getAction()) {
-                case DragEvent.ACTION_DRAG_STARTED:
+                case DragEvent.ACTION_DRAG_STARTED: {
                     ClipDescription desc = event.getClipDescription();
                     if (desc != null && desc.hasMimeType(MIME_EXTERM_TAB)) {
-                        draggedTabExitedStrip = false;
+                        draggedTabInStrip = false;
                         return true;
                     }
                     return false;
+                }
 
                 case DragEvent.ACTION_DRAG_ENTERED:
-                    draggedTabExitedStrip = false;
+                case DragEvent.ACTION_DRAG_LOCATION:
+                    draggedTabInStrip = true;
+                    recordScreenCoords(v, event.getX(), event.getY());
                     return true;
 
                 case DragEvent.ACTION_DRAG_EXITED:
-                    draggedTabExitedStrip = true;
+                    draggedTabInStrip = false;
                     return true;
 
-                case DragEvent.ACTION_DROP:
-                    draggedTabExitedStrip = false;
+                case DragEvent.ACTION_DROP: {
+                    draggedTabInStrip = false;
                     ClipData clip = event.getClipData();
                     if (clip == null || clip.getItemCount() == 0 || !serviceBound || terminalService == null) {
                         return false;
@@ -530,32 +557,69 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
                     if (parts.length != 2) return false;
                     String sourceWinId = parts[0];
                     String sessionId = parts[1];
+                    terminalService.markTabDropHandled(sessionId);
                     int targetIndex = computeTabDropIndex(event.getX());
                     terminalService.moveSessionToWindowAtIndex(sourceWinId, sessionId, windowId, targetIndex);
                     return true;
+                }
 
-                case DragEvent.ACTION_DRAG_ENDED:
+                case DragEvent.ACTION_DRAG_ENDED: {
                     String draggedId = activeDraggedSessionId;
-                    boolean exited = draggedTabExitedStrip;
+                    boolean endedInsideStrip = draggedTabInStrip;
+                    float dropX = lastDragScreenX;
+                    float dropY = lastDragScreenY;
                     activeDraggedSessionId = null;
-                    draggedTabExitedStrip = false;
+                    draggedTabInStrip = false;
+                    lastDragScreenX = -1f;
+                    lastDragScreenY = -1f;
 
-                    if (!event.getResult() && exited && draggedId != null && serviceBound && terminalService != null) {
-                        // Fallback if system didn't invoke START_INTENT_SENDER_ON_UNHANDLED_DRAG
-                        rootLayout.postDelayed(() -> {
-                            if (serviceBound && terminalService != null
-                                    && terminalService.hasSession(windowId, draggedId)
-                                    && terminalService.getSessions(windowId).size() > 1) {
-                                detachTabToNewWindow(draggedId);
+                    if (draggedId != null && serviceBound && terminalService != null) {
+                        boolean handledOnTabStrip = terminalService.consumeTabDropHandled(draggedId);
+                        if (!handledOnTabStrip && !endedInsideStrip
+                                && terminalService.hasSession(windowId, draggedId)) {
+                            if (terminalService.getSessions(windowId).size() > 1) {
+                                detachTabToNewWindow(draggedId, dropX, dropY);
+                            } else {
+                                Toast.makeText(this, "当前窗口仅剩 1 个标签页", Toast.LENGTH_SHORT).show();
                             }
-                        }, 350);
+                        }
                     }
                     return true;
+                }
 
                 default:
                     return true;
             }
         });
+
+        // Also observe drag locations over the terminal body so dropping a tab below the tab bar
+        // tracks exact screen coordinates and cleanly detaches into a standalone window!
+        terminalContainer.setOnDragListener((v, event) -> {
+            switch (event.getAction()) {
+                case DragEvent.ACTION_DRAG_STARTED:
+                    ClipDescription desc = event.getClipDescription();
+                    return desc != null && desc.hasMimeType(MIME_EXTERM_TAB);
+                case DragEvent.ACTION_DRAG_ENTERED:
+                case DragEvent.ACTION_DRAG_LOCATION:
+                    draggedTabInStrip = false;
+                    recordScreenCoords(v, event.getX(), event.getY());
+                    return true;
+                case DragEvent.ACTION_DROP:
+                    draggedTabInStrip = false;
+                    recordScreenCoords(v, event.getX(), event.getY());
+                    // Return false so ACTION_DRAG_ENDED triggers standalone window detach
+                    return false;
+                default:
+                    return true;
+            }
+        });
+    }
+
+    private void recordScreenCoords(View v, float localX, float localY) {
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        lastDragScreenX = loc[0] + localX;
+        lastDragScreenY = loc[1] + localY;
     }
 
     private int computeTabDropIndex(float dropXInWrapper) {
@@ -578,44 +642,22 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
 
     private void startChromeStyleTabDrag(View tabView, TerminalService.SessionEntry entry) {
         if (!serviceBound || terminalService == null) return;
-        String targetWindowId = "win-" + UUID.randomUUID().toString().substring(0, 8);
         String payload = windowId + "|" + entry.id;
 
-        Intent detachIntent = new Intent(this, TerminalActivity.class);
-        detachIntent.setData(Uri.parse("exterm://window/" + targetWindowId));
-        detachIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
-        detachIntent.putExtra(EXTRA_WINDOW_ID, targetWindowId);
-        detachIntent.putExtra(EXTRA_DETACH_SESSION_ID, entry.id);
-        detachIntent.putExtra(EXTRA_SOURCE_WINDOW_ID, windowId);
+        ClipData clipData = new ClipData(
+                new ClipDescription("ExTermTab", new String[]{MIME_EXTERM_TAB, ClipDescription.MIMETYPE_TEXT_PLAIN}),
+                new ClipData.Item(payload)
+        );
 
-        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE;
-        PendingIntent pi = PendingIntent.getActivity(this, entry.id.hashCode(), detachIntent, piFlags);
-
-        ClipData clipData;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            ClipData.Item item = new ClipData.Item.Builder()
-                    .setText(payload)
-                    .setIntentSender(pi.getIntentSender())
-                    .build();
-            clipData = new ClipData(
-                    new ClipDescription("ExTermTab", new String[]{MIME_EXTERM_TAB, ClipDescription.MIMETYPE_TEXT_PLAIN}),
-                    item
-            );
-        } else {
-            clipData = new ClipData(
-                    new ClipDescription("ExTermTab", new String[]{MIME_EXTERM_TAB, ClipDescription.MIMETYPE_TEXT_PLAIN}),
-                    new ClipData.Item(payload)
-            );
-        }
-
+        // Use GLOBAL | OPAQUE so tabs can merge across ExTerm windows AND reliably fire
+        // ACTION_DRAG_ENDED in the source window to spawn a standalone window on any Android ROM.
         int dragFlags = View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_OPAQUE;
-        boolean canDetachToNewWindow = terminalService.getSessions(windowId).size() > 1;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && canDetachToNewWindow) {
-            dragFlags |= View.DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG;
-        }
 
         activeDraggedSessionId = entry.id;
-        draggedTabExitedStrip = false;
+        draggedTabInStrip = false;
+        lastDragScreenX = -1f;
+        lastDragScreenY = -1f;
+        terminalService.consumeTabDropHandled(entry.id);
         tabView.startDragAndDrop(clipData, new View.DragShadowBuilder(tabView), entry, dragFlags);
     }
 
@@ -690,7 +732,13 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
 
             @Override
             public boolean onLongPress(MotionEvent event) {
-                showTerminalContextMenu(terminalView);
+                if (selectionOverlay != null && selectionOverlay.isDraggingSelection()) {
+                    return true;
+                }
+                float x = event != null ? event.getX() : dpToPx(24);
+                float y = event != null ? event.getY() : dpToPx(24);
+                boolean hasSel = selectionOverlay != null && selectionOverlay.hasSelection();
+                showTerminalContextMenuAt(x, y, hasSel, event);
                 return true;
             }
 
@@ -771,14 +819,19 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
             }
         });
 
-        terminalView.setOnGenericMotionListener((v, event) -> {
-            if (event.getAction() == MotionEvent.ACTION_BUTTON_PRESS
-                    && event.getActionButton() == MotionEvent.BUTTON_SECONDARY) {
-                showTerminalContextMenu(v);
-                return true;
-            }
-            return false;
-        });
+        if (selectionOverlay != null) {
+            selectionOverlay.attach(terminalView, new TerminalSelectionOverlay.Callback() {
+                @Override
+                public void onRightClick(float x, float y, boolean hasSelection) {
+                    showTerminalContextMenuAt(x, y, hasSelection, null);
+                }
+
+                @Override
+                public void onSelectionChanged(boolean hasSelection) {
+                    // Selection highlight updates immediately in overlay
+                }
+            });
+        }
     }
 
     private void applyTerminalFont() {
@@ -798,9 +851,20 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
     }
 
     private boolean handleDesktopShortcut(int keyCode, KeyEvent e) {
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE
+                && selectionOverlay != null && selectionOverlay.hasSelection()) {
+            selectionOverlay.clearSelection();
+            return true;
+        }
         boolean ctrl = e.isCtrlPressed();
         boolean shift = e.isShiftPressed();
         if (!ctrl) return false;
+
+        if (!shift && keyCode == KeyEvent.KEYCODE_C
+                && selectionOverlay != null && selectionOverlay.hasSelection()) {
+            copySelectedTextOnly();
+            return true;
+        }
 
         if (shift) {
             switch (keyCode) {
@@ -1012,13 +1076,19 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
         String newWindowId = "win-" + UUID.randomUUID().toString().substring(0, 8);
         Intent intent = new Intent(this, TerminalActivity.class);
         intent.setData(Uri.parse("exterm://window/" + newWindowId));
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_NEW_DOCUMENT
+                | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
         intent.putExtra(EXTRA_WINDOW_ID, newWindowId);
         intent.putExtra(EXTRA_INITIAL_PROFILE, profile.id);
-        startActivity(intent);
+        startActivity(intent, buildNewWindowLaunchOptions(-1f, -1f));
     }
 
     private void detachTabToNewWindow(String sessionId) {
+        detachTabToNewWindow(sessionId, -1f, -1f);
+    }
+
+    private void detachTabToNewWindow(String sessionId, float dropScreenX, float dropScreenY) {
         if (!serviceBound || terminalService == null) return;
         List<TerminalService.SessionEntry> list = terminalService.getSessions(windowId);
         if (list.size() <= 1) {
@@ -1031,10 +1101,62 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
 
         Intent intent = new Intent(this, TerminalActivity.class);
         intent.setData(Uri.parse("exterm://window/" + newWindowId));
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_NEW_DOCUMENT
+                | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
         intent.putExtra(EXTRA_WINDOW_ID, newWindowId);
         intent.putExtra(EXTRA_ADOPT_EXISTING, true);
-        startActivity(intent);
+        startActivity(intent, buildNewWindowLaunchOptions(dropScreenX, dropScreenY));
+    }
+
+    @Nullable
+    private Bundle buildNewWindowLaunchOptions(float dropScreenX, float dropScreenY) {
+        try {
+            ActivityOptions opts = ActivityOptions.makeBasic();
+            Display display = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                    ? getDisplay()
+                    : getWindowManager().getDefaultDisplay();
+            if (display != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                opts.setLaunchDisplayId(display.getDisplayId());
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode()) {
+                int[] curLoc = new int[2];
+                rootLayout.getLocationOnScreen(curLoc);
+                int curW = Math.max(dpToPx(480), rootLayout.getWidth());
+                int curH = Math.max(dpToPx(340), rootLayout.getHeight());
+
+                int dispW = getResources().getDisplayMetrics().widthPixels;
+                int dispH = getResources().getDisplayMetrics().heightPixels;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Rect maxBounds = getWindowManager().getMaximumWindowMetrics().getBounds();
+                    if (maxBounds.width() > 0 && maxBounds.height() > 0) {
+                        dispW = maxBounds.width();
+                        dispH = maxBounds.height();
+                    }
+                }
+
+                int left;
+                int top;
+                if (dropScreenX >= 0f && dropScreenY >= 0f) {
+                    left = Math.round(dropScreenX - curW * 0.25f);
+                    top = Math.round(dropScreenY - dpToPx(24));
+                } else {
+                    left = curLoc[0] + dpToPx(48);
+                    top = curLoc[1] + dpToPx(48);
+                }
+
+                int w = Math.min(curW, Math.max(dpToPx(420), dispW - dpToPx(40)));
+                int h = Math.min(curH, Math.max(dpToPx(300), dispH - dpToPx(80)));
+                left = Math.max(dpToPx(16), Math.min(left, Math.max(dpToPx(16), dispW - w - dpToPx(16))));
+                top = Math.max(dpToPx(32), Math.min(top, Math.max(dpToPx(32), dispH - h - dpToPx(48))));
+                opts.setLaunchBounds(new Rect(left, top, left + w, top + h));
+            }
+            return opts.toBundle();
+        } catch (Exception e) {
+            Log.w(TAG, "Unable to build launch options", e);
+            return null;
+        }
     }
 
     private void refreshTabsAndAttachActive() {
@@ -1101,18 +1223,22 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
                     if (event.getButtonState() != 0 && (event.getButtonState() & MotionEvent.BUTTON_PRIMARY) == 0) {
                         return false;
                     }
-                    downPos[0] = event.getX();
-                    downPos[1] = event.getY();
+                    downPos[0] = event.getRawX();
+                    downPos[1] = event.getRawY();
                     dragStarted[0] = false;
+                    if (!tabScroll.canScrollHorizontally(-1) && !tabScroll.canScrollHorizontally(1)) {
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
                     return false;
                 } else if (action == MotionEvent.ACTION_MOVE && !dragStarted[0]) {
-                    float dx = event.getX() - downPos[0];
-                    float dy = event.getY() - downPos[1];
+                    float dx = event.getRawX() - downPos[0];
+                    float dy = event.getRawY() - downPos[1];
                     float dist = (float) Math.hypot(dx, dy);
-                    boolean pulledOutVertically = Math.abs(dy) > dpToPx(14);
-                    boolean draggedFar = dist > Math.max(touchSlopPx * 1.6f, dpToPx(20));
+                    boolean pulledOutVertically = Math.abs(dy) > dpToPx(10);
+                    boolean draggedFar = dist > Math.max(touchSlopPx * 1.2f, dpToPx(14));
                     if (pulledOutVertically || draggedFar) {
                         dragStarted[0] = true;
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
                         startChromeStyleTabDrag(v, entry);
                         return true;
                     }
@@ -1153,6 +1279,9 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
 
         if (active != null) {
             if (terminalView.getCurrentSession() != active.session) {
+                if (selectionOverlay != null) {
+                    selectionOverlay.clearSelection();
+                }
                 terminalView.attachSession(active.session);
             }
             applyThemeToActiveSession();
@@ -1161,6 +1290,7 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
             updateWindowTaskDescription(active.getDisplayTitle());
         }
         tabStripWrapper.post(this::updateCaptionGestureExclusionRects);
+        tabStripWrapper.postDelayed(this::updateCaptionGestureExclusionRects, 200);
     }
 
     private GradientDrawable createActiveTabDrawable() {
@@ -1190,6 +1320,7 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
         menu.add(0, 102, 1, "Claude Code");
         menu.add(0, 103, 2, "Termux");
         menu.add(0, 104, 3, "Android Shell");
+        menu.add(0, 105, 4, "在指定位置打开终端...");
 
         menu.add(1, 201, 10, "新建窗口");
         if (serviceBound && terminalService != null && terminalService.getSessions(windowId).size() > 1) {
@@ -1233,6 +1364,9 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
                 return true;
             } else if (id == 104) {
                 createTab(ShellProfile.ANDROID_ROOT);
+                return true;
+            } else if (id == 105) {
+                openFolderPickerForTerminal();
                 return true;
             } else if (id == 201) {
                 openNewWindow(ShellProfile.UBUNTU_CHROOT);
@@ -1526,24 +1660,126 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
         popup.show();
     }
 
-    private void showTerminalContextMenu(View anchor) {
+    private void openFolderPickerForTerminal() {
+        createFolderPickerDialog().show();
+    }
+
+    private FolderPickerDialog createFolderPickerDialog() {
+        return new FolderPickerDialog(
+                this,
+                googleSansRegular,
+                googleSansMedium,
+                googleSansBold,
+                new FolderPickerDialog.Callback() {
+                    @Override
+                    public void onRequestSystemPicker() {
+                        try {
+                            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                            folderTreeLauncher.launch(intent);
+                        } catch (Exception e) {
+                            Toast.makeText(TerminalActivity.this, "系统文件选择器不可用，请使用内置目录列表", Toast.LENGTH_SHORT).show();
+                            createFolderPickerDialog().show();
+                        }
+                    }
+
+                    @Override
+                    public void onOpenTerminalAt(String path, ShellProfile profile) {
+                        if (serviceBound && terminalService != null) {
+                            terminalService.createSessionAt(windowId, profile, path);
+                        }
+                    }
+                }
+        );
+    }
+
+    @Nullable
+    private String resolveTreeUriToPath(@Nullable Uri treeUri) {
+        if (treeUri == null) return null;
+        try {
+            String docId = DocumentsContract.getTreeDocumentId(treeUri);
+            if (docId == null || docId.isEmpty()) return null;
+            int colon = docId.indexOf(':');
+            if (colon < 0) return null;
+            String volume = docId.substring(0, colon);
+            String rel = docId.substring(colon + 1);
+            if ("primary".equalsIgnoreCase(volume)) {
+                return rel.isEmpty() ? "/storage/emulated/0" : "/storage/emulated/0/" + rel;
+            }
+            if ("home".equalsIgnoreCase(volume)) {
+                return rel.isEmpty() ? "/storage/emulated/0/Documents" : "/storage/emulated/0/Documents/" + rel;
+            }
+            if ("raw".equalsIgnoreCase(volume)) {
+                return rel;
+            }
+            // External SD / USB OTG volume
+            return rel.isEmpty() ? "/storage/" + volume : "/storage/" + volume + "/" + rel;
+        } catch (Exception e) {
+            Log.w(TAG, "Unable to resolve tree URI: " + treeUri, e);
+            return null;
+        }
+    }
+
+    private void showTerminalContextMenuAt(float x, float y, boolean hasSelection, @Nullable MotionEvent longPressEvent) {
+        View anchor = terminalView;
+        if (contextMenuAnchor != null && terminalContainer != null) {
+            int maxW = Math.max(1, terminalContainer.getWidth() - dpToPx(2));
+            int maxH = Math.max(1, terminalContainer.getHeight() - dpToPx(2));
+            int ax = Math.max(0, Math.min(Math.round(x), maxW));
+            int ay = Math.max(0, Math.min(Math.round(y), maxH));
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) contextMenuAnchor.getLayoutParams();
+            lp.leftMargin = ax;
+            lp.topMargin = ay;
+            contextMenuAnchor.setLayoutParams(lp);
+            anchor = contextMenuAnchor;
+        }
+
         PopupMenu popup = new PopupMenu(this, anchor);
         Menu menu = popup.getMenu();
-        menu.add(0, 1, 0, "粘贴");
-        menu.add(0, 2, 1, "复制");
-        menu.add(0, 3, 2, "新建标签页");
-        menu.add(0, 4, 3, "新建窗口");
-        menu.add(0, 5, 4, "启动 Claude");
-        menu.add(0, 6, 5, "清除屏幕");
+        if (hasSelection) {
+            menu.add(0, 10, 0, "复制");
+            menu.add(0, 1, 1, "粘贴");
+            menu.add(0, 11, 2, "清除选区");
+            menu.add(0, 12, 3, "全选当前屏幕");
+        } else {
+            menu.add(0, 1, 0, "粘贴");
+            menu.add(0, 12, 1, "全选当前屏幕");
+            menu.add(0, 2, 2, "复制可见内容");
+            if (longPressEvent != null) {
+                menu.add(0, 13, 3, "触屏自由选字");
+            }
+        }
+        menu.add(1, 7, 10, "在指定位置打开终端...");
+        menu.add(1, 3, 11, "新建标签页");
+        menu.add(1, 4, 12, "新建窗口");
+        menu.add(1, 5, 13, "启动 Claude");
+        menu.add(1, 6, 14, "清除屏幕");
         applyGoogleSansToMenu(menu);
 
         popup.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
+                case 10:
+                    copySelectedTextOnly();
+                    return true;
+                case 11:
+                    if (selectionOverlay != null) selectionOverlay.clearSelection();
+                    return true;
+                case 12:
+                    if (selectionOverlay != null) selectionOverlay.selectAllVisible();
+                    return true;
+                case 13:
+                    if (longPressEvent != null) {
+                        terminalView.startTextSelectionMode(longPressEvent);
+                    }
+                    return true;
                 case 1:
                     pasteFromClipboard();
                     return true;
                 case 2:
                     copyVisibleSelectionOrLine();
+                    return true;
+                case 7:
+                    openFolderPickerForTerminal();
                     return true;
                 case 3:
                     createTab(ShellProfile.UBUNTU_CHROOT);
@@ -1555,6 +1791,7 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
                     sendRaw("claude\n");
                     return true;
                 case 6:
+                    if (selectionOverlay != null) selectionOverlay.clearSelection();
                     sendRaw("\u000c");
                     return true;
                 default:
@@ -1667,7 +1904,25 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
         }
     }
 
+    private boolean copySelectedTextOnly() {
+        if (selectionOverlay == null || !selectionOverlay.hasSelection()) {
+            return false;
+        }
+        String selected = selectionOverlay.getSelectedText();
+        if (selected == null || selected.isEmpty()) {
+            selectionOverlay.clearSelection();
+            return false;
+        }
+        copyTextToClipboard(selected);
+        selectionOverlay.clearSelection();
+        Toast.makeText(this, "已复制 " + selected.length() + " 个字符", Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
     private void copyVisibleSelectionOrLine() {
+        if (copySelectedTextOnly()) {
+            return;
+        }
         TerminalSession session = terminalView.getCurrentSession();
         if (session == null || session.getEmulator() == null) return;
         String raw = session.getEmulator().getScreen().getTranscriptTextWithoutJoinedLines();
@@ -1678,7 +1933,7 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
             text = text.substring(text.length() - 4000);
         }
         copyTextToClipboard(text);
-        Toast.makeText(this, "已复制终端文本", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "已复制可见终端文本", Toast.LENGTH_SHORT).show();
     }
 
     private void copyTextToClipboard(String text) {
@@ -1732,6 +1987,9 @@ public class TerminalActivity extends AppCompatActivity implements TerminalServi
         runOnUiThread(() -> {
             if (terminalView.getCurrentSession() == entry.session) {
                 terminalView.onScreenUpdated();
+                if (selectionOverlay != null) {
+                    selectionOverlay.refreshOverlay();
+                }
             }
         });
     }

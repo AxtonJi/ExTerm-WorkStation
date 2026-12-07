@@ -6,7 +6,7 @@
 
 **Run native Ubuntu 24.04, Claude Code, OpenAI Codex, Termux, and Android Shell inside a Windows 11 Terminal-class multi-window workspace with a built-in CC Switch multi-provider AI router.**
 
-[![Version](https://img.shields.io/badge/Release-v1.3.0-0078D4?style=for-the-badge)](https://github.com/AxtonJi/ExTerm-WorkStation/releases/latest)
+[![Version](https://img.shields.io/badge/Release-v1.4.0-0078D4?style=for-the-badge)](https://github.com/AxtonJi/ExTerm-WorkStation/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20|%20Desktop%20Mode-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#screenshots)
 [![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04%20LTS%20ARM64-E95420?style=for-the-badge&logo=ubuntu&logoColor=white)](#root-vs-non-root-capabilities)
 [![Claude Code](https://img.shields.io/badge/AI%20Agent-Claude%20Code%20%2F%20Codex-8A2BE2?style=for-the-badge)](#built-in-cc-switch-hybrid-ai-router)
@@ -60,13 +60,15 @@ ExTerm WorkStation adapts automatically to your device permissions so both roote
 - **Built-In CC Switch Hybrid AI Router**: Bundled local streaming router (`127.0.0.1:15723`) inspired by `farion1231/cc-switch` with bidirectional **Anthropic <-> OpenAI Chat** streaming translation (including thinking & tool calls), per-tier **Opus / Sonnet / Haiku** hybrid model routing, provider CRUD, and live latency testing.
 - **Four-in-One Shell Profiles**: Switch freely between **Ubuntu 24.04**, **Claude Code / Codex**, **Termux**, and **Android Shell** in one unified tabbed workspace.
 - **Typography & Themes**: Ships globally with `Google Sans` (UI) and `Google Sans Code` (terminal) across 4 themes (`Windows Dark`, `PowerShell Blue`, `One Half Dark`, `Ubuntu`).
+- **Desktop Mouse Selection & Context Menu**: Left-drag to highlight exact terminal cells (with double-click word, triple-click line, smart `Ctrl+C` copy when selected) and right-click at cursor to copy/paste.
+- **Open Terminal at Location & Shortcut Path Mapping**: Pick any folder from the dropdown menu (with quick chips for `/sdcard`, `Download`, `Documents`, `Ubuntu ~`, `Termux ~`, plus system SAF picker), choose your shell profile, and use `cd download` / `cd sdcard` seamlessly across Ubuntu and Termux.
 - **Companion Desktop Ecosystem**: Pair with [ExDP WorkStation](https://github.com/AxtonJi/ExDP-WorkStation) for multi-display DPI/resolution control, laptop-grade multi-touch trackpad, air mouse, and one-tap external display screenshots.
 
 ---
 
 ## Quick Start
 
-1. Download and install `ExTerm-WorkStation-v1.3.0.apk` from [Releases](https://github.com/AxtonJi/ExTerm-WorkStation/releases/latest).
+1. Download and install `ExTerm-WorkStation-v1.4.0.apk` from [Releases](https://github.com/AxtonJi/ExTerm-WorkStation/releases/latest).
 2. Open the dropdown menu (`v`) in the tab bar -> **Environment Setup** to initialize Ubuntu 24.04 & Claude Code (automatic on Root; guided `proot-distro` on non-Root).
 3. Open **`v` -> Claude Route Manager (CC Switch)** to configure your Anthropic / OpenAI-compatible providers or hybrid routing rules.
 4. Launch `claude` or `codex` right in your phone or external monitor!
